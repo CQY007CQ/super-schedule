@@ -198,7 +198,3 @@ CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm
 
 - [ ] 把解析器从「按行聚类」升级到按表格坐标聚类，改善多栏课表把相邻课程串行的概率
 - [ ] 给日视图补一个「今天剩余课程」的小组件，方便在首页直接看下一节课
-
----
-
-这个仓库从 [晨的项目库](https://github.com/CQY007CQ/chen-project-hub) 的 `projects/web-app/super-schedule/` 拆出，作为独立仓库维护。总库仍保留该项目的目录与索引，作为聚合浏览入口；代码与测试以此仓库为准。总库的运行结果记录为：结构检查 18/18、PDF 导入回归 51/51、浏览器冒烟 17/17、OCR 画布 10/10 字符、扫描件 PDF 解析 9/10 门课。
