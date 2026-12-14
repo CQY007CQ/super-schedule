@@ -46,7 +46,7 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
     // 分享码：优先取 URL 上的；微信内置浏览器有时会把 query 剥掉，
     // 这里回退到固定分享码，否则所有静态资源都会被网关 403、页面看起来是坏的。
     var code = new URLSearchParams(location.search).get('sharecode');
-    var v = '47';
+    var v = '48';
     // 供后面的版本自检使用：HTML 自身携带的版本号
     window.__HTML_VER__ = v;
     function set(sel, path, extra) {
@@ -392,7 +392,7 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 <div class="toast" id="toast"></div>
 
 <!-- PDF / OCR 依赖改为按需加载，避免首屏阻塞 -->
-<script src="app.js?v=47"></script>
+<script src="app.js?v=48"></script>
 <script>
 // 兜底：若脚本加载失败，显示明确提示而不是白屏
 setTimeout(function () {

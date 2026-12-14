@@ -4,7 +4,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const ASSET_VERSION = '47';
+const ASSET_VERSION = '48';
 function assetUrl(path) {
   const u = new URL(path, document.baseURI);
   u.searchParams.set('v', ASSET_VERSION);
@@ -2004,15 +2004,27 @@ function mergeParse(a, b) {
   return out;
 }
 
+/* OCR 的 wasm 核心（13MB）和中文语言包（19MB）不再随应用包发布：
+   首次识别图片版 PDF 时从 CDN 按需下载，浏览器缓存由 CDN 负责。
+   本地只保留 tesseract.min.js / worker.min.js（合计约 186KB）。 */
+const OCR_CORE_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/';
+const OCR_LANG_CDN = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/';
 async function createOcrWorker(ocrBase) {
-  const worker = await Tesseract.createWorker('chi_sim', 1, {
-    workerPath: ocrBase + 'worker.min.js',
-    corePath: ocrBase,
-    langPath: ocrBase,
-    gzip: true
-  });
-  await worker.setParameters({ tessedit_pageseg_mode: '6' });
-  return worker;
+  let lastErr = null;
+  // 两个 CDN 域名互为备用：jsdelivr 偶发不可达时切 fastly 镜像
+  for (const host of ['https://cdn.jsdelivr.net/npm/', 'https://fastly.jsdelivr.net/npm/']) {
+    try {
+      const worker = await Tesseract.createWorker('chi_sim', 1, {
+        workerPath: ocrBase + 'worker.min.js',
+        corePath: host + 'tesseract.js-core@5.1.1/',
+        langPath: host + '@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/',
+        gzip: true
+      });
+      await worker.setParameters({ tessedit_pageseg_mode: '6' });
+      return worker;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
 }
 async function parseImagePdf(file, onProgress) {
   await initOcrLib();

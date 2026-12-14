@@ -14,12 +14,12 @@
 
 ## Tesseract WebAssembly 核心
 
-`ocr/tesseract-core-lstm.wasm`、`ocr/tesseract-core-lstm.wasm.js`、`ocr/tesseract-core-simd-lstm.wasm`、`ocr/tesseract-core-simd-lstm.wasm.js` 来自 tesseract.js-core，许可证 Apache License 2.0。带 `simd` 的是启用 SIMD 指令集的版本，浏览器不支持时会回落到普通版本。两个 `.wasm.js` 是内联了 wasm 的加载包装。
+WebAssembly 核心不随仓库分发，运行时从 <https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/> 按需下载，来自 tesseract.js-core，许可证 Apache License 2.0。带 `simd` 的是启用 SIMD 指令集的版本，浏览器不支持时会回落到普通版本。两个 `.wasm.js` 是内联了 wasm 的加载包装。
 
 ## 简体中文识别语言数据
 
-`ocr/chi_sim.traineddata.gz` 来自 Tesseract 官方训练数据仓库 `tessdata_fast`，语言为简体中文 `chi_sim`，许可证 Apache License 2.0。下载来源 <https://github.com/tesseract-ocr/tessdata_fast>。这份数据负责把 PDF 里渲染出来的位图文字识别成文本，是课表解析能用的关键资源，体积约 19 MB。
+中文语言包不再随仓库分发，运行时从 <https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/> 按需下载；数据源自 Tesseract 官方 `tessdata_fast`，语言 `chi_sim`，许可证 Apache License 2.0。下载来源 <https://github.com/tesseract-ocr/tessdata_fast>。这份数据负责把 PDF 里渲染出来的位图文字识别成文本，是课表解析能用的关键资源，体积约 19 MB。
 
 ## 许可证全文
 
-上面四个库都是 Apache License 2.0，全文随仓库放在本目录的 `LICENSE-APACHE-2.0.txt`。分发这些文件时保留该文本与原库的版权声明即可，不需要再逐个下载许可证。
+上面这些库都是 Apache License 2.0，全文随仓库放在本目录的 `LICENSE-APACHE-2.0.txt`。分发这些文件时保留该文本与原库的版权声明即可，不需要再逐个下载许可证。

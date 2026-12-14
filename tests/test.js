@@ -43,10 +43,7 @@ const REQUIRED = [
   'vendor/cmaps/Adobe-GB1-UCS2.bcmap', 'vendor/cmaps/UniGB-UCS2-H.bcmap',
   'vendor/cmaps/UniGB-UCS2-V.bcmap', 'vendor/cmaps/UniCNS-UCS2-H.bcmap',
   'vendor/cmaps/Adobe-Japan1-UCS2.bcmap',
-  'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js',
-  'vendor/ocr/tesseract-core-lstm.wasm', 'vendor/ocr/tesseract-core-lstm.wasm.js',
-  'vendor/ocr/tesseract-core-simd-lstm.wasm', 'vendor/ocr/tesseract-core-simd-lstm.wasm.js',
-  'vendor/ocr/chi_sim.traineddata.gz'
+  'vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js'
 ];
 check('01 必需文件齐全', () => {
   const missing = REQUIRED.filter((f) => !exists(f));
@@ -102,11 +99,18 @@ check('08 PDF/OCR 第三方资源体积正常', () => {
     'vendor/pdf.min.js': 200000,
     'vendor/pdf.worker.min.js': 500000,
     'vendor/pdf.worker.bundle.js': 500000,
-    'vendor/ocr/chi_sim.traineddata.gz': 15000000
+    'vendor/ocr/tesseract.min.js': 50000,
+    'vendor/ocr/worker.min.js': 100000
   };
   const bad = Object.entries(mins).filter(([f, n]) => size(f) < n).map(([f]) => f);
   assert(bad.length === 0, '体积异常：' + bad.join(', '));
-  return Object.keys(mins).length + ' 个文件达标';
+  // wasm/语言包已改为 CDN 按需加载：确认配置还在，且大文件没有被误放回发布包
+  assert(app.includes('tesseract.js-core@5.1.1/') && app.includes('@tesseract.js-data/chi_sim@1.0.0/'),
+    'OCR CDN 路径缺失');
+  const bloat = ['vendor/ocr/chi_sim.traineddata.gz', 'vendor/ocr/tesseract-core-simd-lstm.wasm.js']
+    .filter(exists);
+  assert(bloat.length === 0, 'OCR 大文件不应随包发布：' + bloat.join(', '));
+  return Object.keys(mins).length + ' 个文件达标 + OCR CDN 已配置';
 });
 check('09 中文字体映射文件非空', () => {
   const cmaps = fs.readdirSync(path.join(SRC, 'vendor/cmaps'));

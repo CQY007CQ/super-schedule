@@ -73,10 +73,11 @@ const TEXT = '高等数学 星期一 第一节';
 
     const ocrBase = new URL('vendor/ocr/', document.baseURI).href;
     const t1 = performance.now();
+    // 与应用 createOcrWorker 一致：wasm/语言包走 CDN，本地只留 worker.min.js
     const worker = await window.Tesseract.createWorker('chi_sim', 1, {
       workerPath: ocrBase + 'worker.min.js',
-      corePath: ocrBase,
-      langPath: ocrBase,
+      corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/',
+      langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/',
       gzip: true
     });
     await worker.setParameters({ tessedit_pageseg_mode: '6' });

@@ -7,9 +7,9 @@
 
 ## 项目信息
 
-这是陈乾源的个人项目，没有小组成员，界面、解析逻辑、测试和截图都由本人完成。所属方向是前端应用，具体是移动端优先的日程与课表工具，当前状态为持续维护，收录的是 v47 版本。
+这是陈乾源的个人项目，没有小组成员，界面、解析逻辑、测试和截图都由本人完成。所属方向是前端应用，具体是移动端优先的日程与课表工具，当前状态为持续维护，收录的是 v48 版本。
 
-起因很具体：学校教务与企业微信导出的课表只能阅读、无法编辑，换周、单双周、教室变更均需自行记录。因此首先将课表转为可编辑的本地数据，其次完善导入路径，使 PDF 中的课程名、周次、教室、教师可被自动提取，无需逐条手工录入。版本从早期复刻静态截图，演进到含解析器、离线缓存、主题与背景的完整应用，共 47 个发布版本。收录时做了两处处理：将真实课表替换为虚构示例课程，从资源地址中移除线上托管分享码，其余代码保持发布版原样。
+起因很具体：学校教务与企业微信导出的课表只能阅读、无法编辑，换周、单双周、教室变更均需自行记录。因此首先将课表转为可编辑的本地数据，其次完善导入路径，使 PDF 中的课程名、周次、教室、教师可被自动提取，无需逐条手工录入。版本从早期复刻静态截图，演进到含解析器、离线缓存、主题与背景的完整应用，共 48 个发布版本。收录时做了两处处理：将真实课表替换为虚构示例课程，从资源地址中移除线上托管分享码，其余代码保持发布版原样。
 
 ## 功能与创新点
 
@@ -21,13 +21,13 @@
 | 日课表渲染 | `src/app.js` 的 `renderDay` | 时间轴列当天课程与空档，同一时段周次互斥的课同样按周筛选，支持全屏 |
 | 按周筛选 | `src/app.js` 的 `shownInWeek` | 周/日视图共用：本周有课只显示本周的，本周都没有才按「显示非本周课程」开关留一张灰卡占位 |
 | PDF 课表解析 | `src/app.js` 的解析模块 + `src/vendor/pdf.min.js` | 提取文本层后按行聚类，识别课程名、周次区间、教室号、教师 |
-| 扫描件 OCR 兜底 | `src/vendor/ocr/`（Tesseract） | 没有文本层的 PDF 或图片走中文 OCR，按需加载 19 MB 语言包 |
+| 扫描件 OCR 兜底 | `src/vendor/ocr/` + CDN | 没有文本层的 PDF 走中文 OCR；wasm 与 19 MB 语言包首次从 CDN 下载 |
 | 文字批量导入 | `src/app.js` 的文本解析分支 | 一行一门课，空格、制表符、逗号都能当分隔符 |
 | 周次与单双周 | `src/app.js` 的周次解析与 `weekDate` | 支持 `1-16`、`1-8,10-16`、`1-16单周` 等写法，越界周次自动收敛 |
 | 本地存储 | `src/app.js` 的 `loadState` / `saveState` | 全部状态存 localStorage，键名 `super-schedule-v1`，读写失败会向调用方返回结果 |
 | 离线与更新 | `src/sw.js` | 外壳资源缓存优先，导航走 network-first，版本号变化时换新缓存 |
 
-实现上有几处取舍。应用不做构建，源码就是浏览器直接执行的文件，改完刷新生效，代价是没有模块打包，多文件靠 `<script>` 顺序加载。解析不依赖外部服务：PDF 文本层用 pdf.js 本地副本，扫描件用 Tesseract WASM，两条路径都离线可用；首次 OCR 要取约 19 MB 中文语言包，所以做成按需触发，不在启动时预载。课程数据存 localStorage 而不是 IndexedDB，课表体量只有几十条，键值读写更快、方便调试；代价是背景照片这类大对象要先压缩，超配额时得回滚。测试分两层：结构层用 Node 内置模块直接读源码断言，不装依赖；渲染层用 Playwright 起真实浏览器，按用户路径点按钮、载入示例、切视图，把白屏和选择器失效挡在提交前。
+实现上有几处取舍。应用不做构建，源码就是浏览器直接执行的文件，改完刷新生效，代价是没有模块打包，多文件靠 `<script>` 顺序加载。PDF 文本层用 pdf.js 本地副本，离线可用；扫描件 OCR 的 wasm（约 13 MB）与中文语言包（约 19 MB）改为首次识别时从 CDN 下载、浏览器缓存复用，所以 OCR 需要联网，但应用体积从 35 MB 降到 3 MB。课程数据存 localStorage 而不是 IndexedDB，课表体量只有几十条，键值读写更快、方便调试；代价是背景照片这类大对象要先压缩，超配额时得回滚。测试分两层：结构层用 Node 内置模块直接读源码断言，不装依赖；渲染层用 Playwright 起真实浏览器，按用户路径点按钮、载入示例、切视图，把白屏和选择器失效挡在提交前。
 
 配色按课程名做语义分配：9 套课程色板，同名课程跨周次同色，色位冲突时按占用情况重排；3 套界面主题（默认、蓝色、暖色）只改 CSS 变量，不动布局。背景照片导入后先压缩成 JPEG 再存本地，并自动叠一层浅色遮罩保证文字可读。
 
@@ -52,7 +52,7 @@ super-schedule/
 │     ├─ pdf.worker.min.js       PDF 解析 worker
 │     ├─ pdf.worker.bundle.js    worker 打包副本
 │     ├─ cmaps/                  5 个中文字体映射文件
-│     ├─ ocr/                    Tesseract 主库、worker、WASM 核心与中文语言包
+│     ├─ ocr/                    Tesseract 主库与 worker（WASM/语言包走 CDN）
 │     ├─ SOURCES.md              第三方库的版本、来源与许可证清单
 │     └─ LICENSE-APACHE-2.0.txt  Apache 2.0 许可证全文，覆盖上面四个库
 ├─ data/
@@ -103,11 +103,11 @@ npm install
 npx playwright install chromium
 npm run test:browser
 
-# OCR 兜底链路（同样需要浏览器，跑一次 1 秒内）
+# OCR 兜底链路（需要浏览器，首次下载 CDN 资源约 7 秒）
 npm run test:week-filter      # 互斥周次显示回归 11 项
 npm run test:ocr
 
-# 扫描件 PDF 的整条导入链路（要跑 OCR 与表格重建，约 2 秒，不进 CI）
+# 扫描件 PDF 的整条导入链路（OCR + 表格重建，约 9 秒，不进 CI）
 npm run test:ocr-pdf
 
 # 需要重做扫描件样本时
@@ -130,7 +130,7 @@ CHROMIUM_PATH="$(ls -d ~/Library/Caches/ms-playwright/chromium-*/chrome-mac-arm6
 CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm run test:browser
 ```
 
-数据随源码提供，不需要申请接口或配置密钥。项目不读取任何环境变量，也不访问外部网络：解析用的 pdf.js 和 OCR 运行时都是 `src/vendor/` 里的本地副本，版本自检请求的是同目录的 `version.json`。
+数据随源码提供，不需要申请接口或配置密钥。项目不读取任何环境变量。PDF 解析用的 pdf.js 是 `src/vendor/` 本地副本；扫描件 OCR 首次会从 jsDelivr 下载 wasm 与中文语言包（约 32 MB），之后由浏览器缓存复用。版本自检请求同目录的 `version.json`。
 
 ## 运行结果
 
@@ -143,8 +143,8 @@ CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm
 | `npm run test:browser` | 浏览器冒烟 | 18 / 18 通过，零 JS 报错、零 404 |
 | 上传 `tests/fixtures/sample-schedule.pdf` | 解析预览 | 10 行待确认记录，字段可直接改 |
 | `npm run test:week-filter` | 互斥周次显示 | 11 / 11 通过，周/日视图按周筛选与真撞课分支都覆盖 |
-| `npm run test:ocr` | OCR 兜底链路 | 10 / 10 字符命中，合计约 0.6 秒（实测 570–586 ms） |
-| `npm run test:ocr-pdf` | 扫描件整链路 | 样本无文本层，解析出 9 / 10 门课，课程名命中 8 / 9，约 2 秒 |
+| `npm run test:ocr` | OCR 兜底链路 | 10 / 10 字符命中，首次约 7 秒（CDN 下载） |
+| `npm run test:ocr-pdf` | 扫描件整链路 | 样本无文本层，解析出 9 门课，课程名命中 6–8 / 9，约 9 秒 |
 | 载入示例课表 | 周视图渲染 | 18 门课，覆盖 5 个星期，2 门非本周课置灰 |
 | 点周三日期 | 日视图渲染 | 当天 4 门课，按 1-2、3-4、5-6、7-8 节排开 |
 | 刷新页面 | 本地存储恢复 | 18 门课与视图状态全部保留 |
@@ -186,15 +186,15 @@ CHROMIUM_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm
 
 ![PDF 解析预览](docs/images/pdf-import.png)
 
-同一张表还有一份扫描件版本 `tests/fixtures/sample-schedule-scan.pdf`，页面里只有像素、文本层为空，应用会自动落到 OCR 兜底：先用 Tesseract 逐格识别，再按网格重建课程。`npm run test:ocr-pdf` 实测解析出 9 门课、课程名命中 8 个，耗时约 2 秒；漏掉的是「体育与健康」那格，它的教室只写了「体育馆」没有门牌号，属于 OCR 版式里最容易与邻格混淆的情况，所以这个脚本只做回归、不作为质量门槛，也不接进 CI。
+同一张表还有一份扫描件版本 `tests/fixtures/sample-schedule-scan.pdf`，页面里只有像素、文本层为空，应用会自动落到 OCR 兜底：先用 Tesseract 逐格识别，再按网格重建课程。`npm run test:ocr-pdf` 实测解析出 9 门课、课程名命中 6–8 个，首次约 9 秒；漏掉的是「体育与健康」那格，它的教室只写了「体育馆」没有门牌号，属于 OCR 版式里最容易与邻格混淆的情况，所以这个脚本只做回归、不作为质量门槛，也不接进 CI。
 
 ## 数据与开源许可
 
 项目不附带课程表数据集。课表内容由使用者自己录入或从自己的课表 PDF 导入，存在浏览器 localStorage 的 `super-schedule-v1` 键里，不上传、不联网、不写服务器。作者的真实课表、教师姓名和上课教室都不在仓库里，代码里那段示例课表是虚构课程，只用来演示界面和截图。仓库里唯一的课表 PDF 是 `tests/fixtures/sample-schedule.pdf`，由 `tests/make-sample-pdf.py` 生成，课程名、教师、教室全是虚构的，只用来给解析链路做回归固件，不代表真实课表的排版难度。真实课表属于个人信息，不放进仓库。
 
-项目不使用模型，也不涉及训练。解析全部是本地规则：PDF 文本层用 pdf.js 抽文字，再按行聚类、词典匹配、正则识别周次与教室号；扫描件走 Tesseract 的中文 LSTM 模型做 OCR 兜底，模型文件随仓库提供，不做任何微调；`npm run test:ocr` 会在浏览器里画一张已知文字的画布交给同一套配置识别，用来确认 worker、WASM 和中文语言包都还能正常加载。
+项目不使用模型，也不涉及训练。解析全部是本地规则：PDF 文本层用 pdf.js 抽文字，再按行聚类、词典匹配、正则识别周次与教室号；扫描件走 Tesseract 的中文 LSTM 模型做 OCR 兜底，模型文件首次从 CDN 下载，不做任何微调；`npm run test:ocr` 会在浏览器里画一张已知文字的画布交给同一套配置识别，用来确认 worker 与 CDN 上的 WASM/语言包都还能正常加载。
 
-第三方代码放在 `src/vendor/`，来源和许可如下，逐文件的版本号与下载出处写在同目录的 `SOURCES.md` 里。pdf.js 3.11.174 来自 Mozilla 的 pdf.js 项目，Apache-2.0 许可，可商用，保留原始版权声明。Tesseract.js 5.1.1 及其 WASM 核心来自 tesseract.js 项目，Apache-2.0 许可。中文识别模型 `chi_sim.traineddata.gz` 来自 tessdata_fast 仓库，Apache-2.0 许可。这些库都只做运行时调用，没有修改源码，也没有二次分发修改版。Apache 2.0 全文随仓库放在 `src/vendor/LICENSE-APACHE-2.0.txt`，原文取自 Apache 基金会官方地址，分发时保留该文本与原库的版权声明即可。项目自身的代码用 MIT 许可，见仓库根目录的 `LICENSE`，可以自由学习、修改和再分发。
+第三方代码放在 `src/vendor/`，来源和许可如下，逐文件的版本号与下载出处写在同目录的 `SOURCES.md` 里。pdf.js 3.11.174 来自 Mozilla 的 pdf.js 项目，Apache-2.0 许可，可商用，保留原始版权声明。Tesseract.js 5.1.1 及其 WASM 核心来自 tesseract.js 项目，Apache-2.0 许可。中文识别模型 `chi_sim.traineddata.gz` 首次从 jsDelivr 的 `@tesseract.js-data/chi_sim` 下载（源自 tessdata_fast），Apache-2.0 许可。这些库都只做运行时调用，没有修改源码；WASM 与模型文件不再随仓库分发，改为运行时从 CDN 获取。Apache 2.0 全文随仓库放在 `src/vendor/LICENSE-APACHE-2.0.txt`，原文取自 Apache 基金会官方地址，分发时保留该文本与原库的版权声明即可。项目自身的代码用 MIT 许可，见仓库根目录的 `LICENSE`，可以自由学习、修改和再分发。
 
 仓库里不包含账号、密码、Token、私钥、云环境 ID 或个人信息，线上托管用的分享码已经从资源地址和 PWA 清单里移除。结构检查会扫描源码并在命中分享码、真实课程、教师姓名、凭证模式时失败，所以后续改代码不会把这些东西悄悄带进来。
 
