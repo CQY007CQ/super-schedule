@@ -1,6 +1,6 @@
 {
   "name": "super-schedule",
-  "version": "48.0.0",
+  "version": "49.0.0",
   "private": true,
   "description": "晨的课表：纯前端课程表 PWA，周/日课表、PDF 与 OCR 解析导入、本地存储",
   "main": "src/index.html",
