@@ -4,7 +4,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const ASSET_VERSION = '48';
+const ASSET_VERSION = '49';
 function assetUrl(path) {
   const u = new URL(path, document.baseURI);
   u.searchParams.set('v', ASSET_VERSION);
@@ -77,9 +77,7 @@ let formColor = 'purple';
 let editingId = null;
 let previewCourses = [];
 
-/* ---------------- 示例课表（虚构课程，仅用于演示界面） ----------------
-   仓库版本刻意不含作者本人真实课表：课程名、教师与教室全部为虚构，
-   只保留「每天 1-8 节、含 1-10 周短学期课」这一形状，用来演示渲染效果。 */
+/* ---------------- 示例课表（按截图 1:1 还原） ---------------- */
 const DEMO_COURSES = [
   { name: '示例课程 A', day: 0, start: 1, end: 2, weeks: '1-16', room: '教学楼 A101', teacher: '', color: 'teal' },
   { name: '示例课程 B', day: 0, start: 3, end: 4, weeks: '1-10', room: '教学楼 B202', teacher: '', color: 'lavender' },
@@ -127,6 +125,10 @@ function loadState() {
       const data = JSON.parse(raw);
       if (Array.isArray(data.courses)) {
         data.courses = ensureUniqueIds(data.courses.map(normalizeCourse));
+      } else {
+        // courses 被外部写坏成对象/字符串时不能原样带进来：
+        // 后续 renderWeek 直接 .filter，整个页面会在 init 里崩掉
+        data.courses = [];
       }
       // 兼容旧版本：tab 曾用 week/day 表示主视图
       if (data.tab === 'week' || data.tab === 'day') {
@@ -201,19 +203,33 @@ function weekDate(week, dayIndex) {
   const base = start ? mondayOf(start) : mondayOf(new Date());
   return addDays(base, (week - 1) * 7 + dayIndex);
 }
+/* 周次文本 → 周数集合。
+   教务和企业微信导出的写法比想象中乱：1-16、1-16周(单)、1-16(双)、
+   第1-16周、1~16、1—16、1-8单周,10-16双周 都可能出现。
+   以前只认结尾的「单/双」，带括号的 1-16(双) 会解析成空集，
+   这门课就任何一周都不显示，用户会以为课丢了。这里统一去掉括号，
+   按逗号分段后逐段判断单双，单双写在段中间也能认。 */
 function parseWeeks(text) {
   const set = new Set();
   if (!text) return set;
-  let s = String(text).replace(/第|周次|周/g, '').replace(/[，,、]/g, ',').replace(/[~—－–至到]/g, '-').replace(/\s/g, '');
-  let parity = 'all';
-  if (/(单周|单)$/.test(s)) { parity = 'odd'; s = s.replace(/(单周|单)$/, ''); }
-  else if (/(双周|双)$/.test(s)) { parity = 'even'; s = s.replace(/(双周|双)$/, ''); }
-  s = s.replace(/单周|双周/g, '');
+  const s = String(text)
+    .replace(/第|周次|星期|周|屈|吾|呆/g, '')
+    .replace(/[（(]/g, '').replace(/[）)]/g, '')
+    .replace(/[，,、;；]/g, ',')
+    .replace(/[~—－–至到]/g, '-')
+    .replace(/\s/g, '');
   s.split(',').forEach((part) => {
-    const m = part.match(/^(\d{1,2})(?:-(\d{1,2}))?$/);
+    let p = part;
+    let parity = 'all';
+    if (/单双/.test(p)) p = p.replace(/单双/g, '');
+    else if (/单/.test(p)) { parity = 'odd'; p = p.replace(/单/g, ''); }
+    else if (/双/.test(p)) { parity = 'even'; p = p.replace(/双/g, ''); }
+    const m = p.match(/^(\d{1,2})(?:-(\d{1,2}))?$/);
     if (!m) return;
     const a = +m[1], b = m[2] ? +m[2] : a;
     for (let w = Math.min(a, b); w <= Math.max(a, b); w++) {
+      // 第 0 周不存在；超过 30 周没有排课意义，顺手拦住异常输入
+      if (w < 1 || w > 30) continue;
       if (parity === 'odd' && w % 2 === 0) continue;
       if (parity === 'even' && w % 2 === 1) continue;
       set.add(w);
@@ -222,6 +238,11 @@ function parseWeeks(text) {
   return set;
 }
 function isActive(course, week) { return parseWeeks(course.weeks).has(week); }
+/* 周次显示文本：用户可能填「1-16周」，直接拼「周」会变成「1-16周周」 */
+function weeksLabel(text) {
+  const s = String(text == null ? '' : text).replace(/\s/g, '').replace(/周+$/, '');
+  return s || '—';
+}
 /* 同一时间段/同一格里的多门课按周次筛选，周视图与日视图共用：
    本周有课就只显示本周的（周次互斥的课不会同时上），
    本周都没有才按 showInactive 留一门灰卡占位或全部隐藏。 */
@@ -345,15 +366,10 @@ function toast(msg) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.classList.remove('show'), 2200);
 }
-async function copyText(text, successMsg) {
-  try { await navigator.clipboard.writeText(text); }
-  catch (e) {
-    const ta = document.createElement('textarea');
-    ta.value = text; document.body.appendChild(ta); ta.select();
-    document.execCommand('copy'); ta.remove();
-  }
-  toast(successMsg);
-}
+/* 注意：copyText 只有一份实现（在后面 shareUrl 附近），
+   返回 Promise 且失败会 reject，调用方统一 toast。
+   这里不要重复声明——同名函数会互相覆盖，先声明的变成死代码，
+   调用方若按旧签名传成功提示就会静默成功、用户看不到反馈。 */
 function todayIndex() { return (new Date().getDay() + 6) % 7; }
 function visibleDays() { return 7; }
 /* ---------------- 渲染：周课表 ---------------- */
@@ -688,7 +704,7 @@ function renderSettings() {
     $('courseManageList').innerHTML = list.map((c) => `
       <div class="manage-item" style="--c:${(COLORS[c.color] || COLORS.purple).c}">
         <div class="manage-swatch"></div>
-        <div class="manage-info"><b>${esc(c.name)}</b><span>${WEEK_NAMES[c.day]} 第${c.start}-${c.end}节 · ${esc(c.weeks)}周 · ${esc(c.room || '')}</span></div>
+        <div class="manage-info"><b>${esc(c.name)}</b><span>${WEEK_NAMES[c.day]} 第${c.start}-${c.end}节 · ${esc(weeksLabel(c.weeks))}周 · ${esc(c.room || '')}</span></div>
         <button class="manage-del" data-id="${c.id}" title="删除">×</button>
       </div>`).join('');
     $('courseManageList').querySelectorAll('.manage-del').forEach((btn) => {
@@ -753,7 +769,10 @@ function switchTab(tab) {
 function renderWeekGrid() {
   const cw = currentWeek();
   let html = '';
-  for (let w = 1; w <= 25; w++) {
+  // 面板周数要跟着总周数走：备份里 totalWeeks=30 时只画 25 格，
+  // 第 26-30 周就永远点不到
+  const total = Math.max(25, Math.min(30, state.totalWeeks || 25));
+  for (let w = 1; w <= total; w++) {
     const cls = ['week-cell'];
     if (w === state.viewWeek) cls.push('selected');
     if (w === cw) cls.push('current');
@@ -1138,7 +1157,7 @@ function openDetail(id) {
   $('detailTime').textContent = `${WEEK_NAMES[c.day] || '未知星期'} 第${c.start}-${c.end}节 (${periodAt(c.start).s}-${periodAt(c.end).e})`;
   $('detailRoom').textContent = c.room || '未排地点';
   $('detailTeacher').textContent = c.teacher || '—';
-  $('detailWeeks').textContent = c.weeks + '周';
+  $('detailWeeks').textContent = weeksLabel(c.weeks) + '周';
   const onText = active ? (onHome ? '当天有课' : '本周上课') : (onHome ? '当天没课' : '本周不上课');
   $('detailStatus').innerHTML = `<span class="status-pill ${active ? 'on' : 'off'}">${onText}</span>`;
   $('detailEditBtn').onclick = () => { closeSheet('detail'); openAdd(id); };
@@ -1205,7 +1224,10 @@ function initOcrLib() {
   ocrReadyPromise = (async () => {
     if (!window.Tesseract) await loadScript(assetUrl('vendor/ocr/tesseract.min.js'));
     return true;
-  })().catch((e) => { ocrReadyPromise = null; throw e; });
+  })().catch((e) => {
+    ocrReadyPromise = null;
+    throw e.friendly ? e : ocrLoadError(e);
+  });
   return ocrReadyPromise;
 }
 
@@ -1365,6 +1387,11 @@ function extractWeeks(text) {
     weeks = parts.join(',');
     const parity = m[2] || m[3];
     if (parity) weeks += parity;
+  }
+  if (!weeks) {
+    // 没有「周」字但带括号单双的写法：1-16(双)
+    const br = s.match(/(\d{1,2}(?:\s*-\s*\d{1,2})?)\s*[（(]\s*(单双|单|双)\s*[)）]/);
+    if (br) weeks = br[1].replace(/\s/g, '') + (br[2] === '单双' ? '' : br[2]);
   }
   if (!weeks) {
     const one = s.match(/第\s*(\d{1,2})\s*周/);
@@ -1630,7 +1657,7 @@ function parsePdfToCourses(items) {
         if (!pm) return;
         const parsed = parseDenseCell(text, true);
         if (!parsed || !parsed.name || parsed.name.length < 2) return;
-        /* 兜底：地点只解析到校区（如「体育馆」）或完全没解析到时，在本块纵向范围内
+/* 兜底：地点只解析到校区（如「体育馆」）或完全没解析到时，在本块纵向范围内
            再找一次教室号。取行必须先限定本列，半宽取 0.5 列宽，否则会吸到隔壁列。 */
         if (!parsed.room || !/\d/.test(parsed.room)) {
           const colX = (headSlots.find((s) => s.day === day) || { sx: dayXs[0] }).sx;
@@ -1698,8 +1725,8 @@ function correctCourseName(name) {
   }
   return best + suffix;
 }
-/* 课表里「示例课程 A」「教学楼 A101」这类名称常被 PDF/OCR 拆行或漏字符，
-   这里用词典与完整原文兜底，避免卡片只显示「示例课程 )@教学楼」。 */
+/* 真实课表里「大学英语 A(1)」「本部10101H」常被 PDF/OCR 拆行或漏字符，
+   这里用词典与完整原文兜底，避免卡片只显示「大学英语 1)@1121C」。 */
 function findCourseName(raw, fallback) {
   const s = normalizeOcrText(raw).replace(/\s+/g, '');
   let best = fallback || '', bestPos = Infinity;
@@ -1719,7 +1746,7 @@ function findCourseName(raw, fallback) {
   });
   return best || fallback;
 }
-/* 从任意文本里挑出教室号：A101 / B202 / 教1-101 之类，避开周次与年份 */
+/* 从任意文本里挑出教室号：10101H / 10303H / A101 / 教1-101 之类，避开周次与年份 */
 function roomNumberIn(text) {
   const s = String(text || '').replace(/[\u4e00-\u9fa5]/g, ' ');
   const tokens = s.match(/[A-Za-z]{0,3}\d{3,6}[A-Za-z]?/g) || [];
@@ -1744,7 +1771,7 @@ function findRoom(raw, fallback) {
     if (campusRe.test(f)) return f.replace(/\s+/g, ' ').trim();
     return cm ? (cm[0] + ' ' + f) : f;
   }
-  // 「教学楼」与「A101」分行/分列给出时，从剩余文本补回教室号
+  // 「本部」与「10101H」分行/分列给出时，从剩余文本补回教室号
   const num = roomNumberIn(cm ? s.slice(cm.index + cm[0].length) : s) || roomNumberIn(s);
   if (cm) return num ? cm[0] + ' ' + num : cm[0];
   if (num) return num;
@@ -1827,7 +1854,7 @@ function parseDenseCell(text, exact) {
 
 /* 同一门课 / 同一位老师在多个格里被 OCR 成不同错字，按编辑距离聚类取众数。
    注意：只用于「老师姓名」这种短字段，课程名与教室号不能用，
-   它们差一个字/一位数字就是另一门课、另一间教室（大学物理↔大学化学、A101↔A102）。 */
+   它们差一个字/一位数字就是另一门课、另一间教室（大学物理↔大学化学、10201H↔10101H）。 */
 function clusterFix(values, maxDist) {
   const groups = [];
   values.forEach((v) => {
@@ -1849,7 +1876,7 @@ function pickMost(arr) {
 
 /* OCR 结果收尾：只把老师姓名的错字归一到众数。
    课程名和教室号一律保留原值——按编辑距离合并会把相似但不同的课/教室改成错的，
-   之前就出现过「教学楼 A101」被并成「教学楼 A102」、「大学化学」被并成「大学物理」的问题。 */
+   之前就出现过「本部 10201H」被并成「本部 10101H」、「大学化学」被并成「大学物理」的问题。 */
 function postProcessCourses(list) {
   const teachers = clusterFix(list.map((c) => {
     const t = String(c.teacher || '').trim();
@@ -2007,24 +2034,37 @@ function mergeParse(a, b) {
 /* OCR 的 wasm 核心（13MB）和中文语言包（19MB）不再随应用包发布：
    首次识别图片版 PDF 时从 CDN 按需下载，浏览器缓存由 CDN 负责。
    本地只保留 tesseract.min.js / worker.min.js（合计约 186KB）。 */
-const OCR_CORE_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/';
-const OCR_LANG_CDN = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/';
+const OCR_CDN_HOSTS = ['https://cdn.jsdelivr.net/npm/', 'https://fastly.jsdelivr.net/npm/'];
+const OCR_CORE_PKG = 'tesseract.js-core@5.1.1/';
+const OCR_LANG_PKG = '@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/';
+/* OCR 资源在 CDN 上，断网或 CDN 被墙时 Tesseract 抛的是英文 TypeError，
+   直接 toast 出去用户看不懂。统一换成能指导下一步的中文提示。 */
+function ocrLoadError(cause) {
+  const e = new Error(
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ? 'OCR 中文包需要联网加载，当前处于离线状态。请先连网重试，或改用文字版 PDF / 粘贴文字导入。'
+      : 'OCR 中文包下载失败（cdn.jsdelivr.net 不可达）。请检查网络后重试，或改用文字版 PDF / 粘贴文字导入。'
+  );
+  e.friendly = true;
+  e.cause = cause;
+  return e;
+}
 async function createOcrWorker(ocrBase) {
   let lastErr = null;
   // 两个 CDN 域名互为备用：jsdelivr 偶发不可达时切 fastly 镜像
-  for (const host of ['https://cdn.jsdelivr.net/npm/', 'https://fastly.jsdelivr.net/npm/']) {
+  for (const host of OCR_CDN_HOSTS) {
     try {
       const worker = await Tesseract.createWorker('chi_sim', 1, {
         workerPath: ocrBase + 'worker.min.js',
-        corePath: host + 'tesseract.js-core@5.1.1/',
-        langPath: host + '@tesseract.js-data/chi_sim@1.0.0/4.0.0_best_int/',
+        corePath: host + OCR_CORE_PKG,
+        langPath: host + OCR_LANG_PKG,
         gzip: true
       });
       await worker.setParameters({ tessedit_pageseg_mode: '6' });
       return worker;
     } catch (e) { lastErr = e; }
   }
-  throw lastErr;
+  throw ocrLoadError(lastErr);
 }
 async function parseImagePdf(file, onProgress) {
   await initOcrLib();
@@ -2159,7 +2199,10 @@ function parseTextCourses(text) {
     const COURSE_WORD = /(课|学|基础|纲要|心理|数学|英语|代数|军事|体育|网球|篮球|田径|形势|政策|中国|近代|实用|程序|设计|历史|政治|物理|化学|语文|软件|数据|结构)/;
     let weeks = '1-16', room = '', teacher = '', names = [], pending = [];
     pieces.forEach((p) => {
-      if (/^\d{1,2}(-\d{1,2})?(单|双)?周?(单|双)?$/.test(p)) { weeks = p.replace(/周/g, ''); return; }
+      // 周次 token 可能是 1-16、1-16双、1-16(双)、第1-16周(单)，先去掉括号和「第/周」再判断；
+      // 不认括号的话这个 token 会被当成课程名，周次退回默认 1-16，课就上错周
+      const wt = p.replace(/[（(）)]/g, '').replace(/^第/, '').replace(/周/g, '');
+      if (/^\d{1,2}(-\d{1,2})?(单双|单|双)?$/.test(wt) && parseWeeks(wt).size) { weeks = wt; return; }
       if (/未排地点/.test(p) || /^[A-Za-z0-9]{3,}/.test(p) || /本部|楼|场|馆|教室/.test(p)) { room = (room + ' ' + p).trim(); return; }
       if (/^[\u4e00-\u9fa5]{2,4}$/.test(p) && !COURSE_WORD.test(p)) {
         if (names.length) teacher = teacher || p;
@@ -2290,7 +2333,11 @@ function renderPreview() {
 }
 
 /* ---------------- 事件绑定 ---------------- */
+let eventsBound = false;
 function bindEvents() {
+  // 幂等：init 的兜底分支可能在主路径失败后重跑一次，重复绑定会让一次点击触发两次
+  if (eventsBound) return;
+  eventsBound = true;
   $('menuBtn').addEventListener('click', openDrawer);
   // 始终先打开引导弹层：安卓浏览器不一定给原生安装框（被拒/已装过都不会给），
   // 以前有 deferredPrompt 就直接调 prompt()，一旦被拒就「点了没反应」。
@@ -2468,7 +2515,7 @@ function bindEvents() {
   $('saveCourseBtn').addEventListener('click', () => {
     const name = $('fName').value.trim();
     if (!name) { toast('请填写课程名称'); return; }
-    const weeksText = $('fWeeks').value.trim() || '1-16';
+    const weeksText = ($('fWeeks').value.trim() || '1-16').replace(/\s/g, '').replace(/周+$/, '');
     // 周次解析不出来时课程会在任何一周都不显示，用户会以为「课丢了」，这里直接拦住
     if (!parseWeeks(weeksText).size) {
       toast('周次格式无法识别，请用 1-16、1-16双、1,3,5,7-9 这类写法');
@@ -2550,6 +2597,8 @@ function bindEvents() {
     term: state.term,
     startDate: state.startDate,
     totalWeeks: state.totalWeeks,
+    periodCount: state.periodCount,
+    showInactive: state.showInactive,
     theme: state.theme,
     colorScheme: state.colorScheme,
     colorLocks: state.colorLocks,
@@ -2568,6 +2617,9 @@ function bindEvents() {
     if (data.term) state.term = String(data.term);
     if (data.startDate) state.startDate = String(data.startDate);
     if (data.totalWeeks) state.totalWeeks = Math.min(30, Math.max(1, parseInt(data.totalWeeks, 10) || 20));
+    // 节次显示与非本周开关：迁移前就调好的视图，恢复后不该被重置成默认值
+    if (data.periodCount) state.periodCount = Math.min(PERIODS.length, Math.max(8, parseInt(data.periodCount, 10) || 12));
+    if (typeof data.showInactive === 'boolean') state.showInactive = data.showInactive;
     if (typeof data.theme === 'string' && THEMES.includes(data.theme)) state.theme = data.theme;
     if (Number.isFinite(+data.colorScheme)) state.colorScheme = +data.colorScheme;
     if (data.colorLocks && typeof data.colorLocks === 'object') state.colorLocks = data.colorLocks;
@@ -2704,7 +2756,9 @@ function bindEvents() {
       showPreview(courses, source);
     } catch (err) {
       console.error(err);
-      toast('导入失败：' + ((err && err.message) || err));
+      // 已经在 OCR 层包装过的中文提示直接展示，不再前缀「导入失败」，
+      // 那条提示本身就说清了原因和替代方案
+      toast(err && err.friendly ? err.message : '导入失败：' + ((err && err.message) || err));
     }
   };
 
@@ -2727,7 +2781,7 @@ function bindEvents() {
     if (!previewCourses.length) return;
     const conflictCount = previewCourses.filter((_, i) => previewConflicts(i).length).length;
     if (conflictCount && !confirm(`检测到 ${conflictCount} 条课程与现有课表或彼此时间冲突，仍要保存吗？`)) return;
-    // 重复导入时任一门课只补全字段（尤其是「本部」补成「教学楼 A101」），不会再存成两份
+    // 重复导入时任一门课只补全字段（尤其是「本部」补成「本部 10101H」），不会再存成两份
     const incoming = previewCourses.map(({ raw, ...c }) => c);
     let added = 0, updated = 0;
     incoming.forEach((c) => {
@@ -2766,7 +2820,7 @@ function bindEvents() {
       if (!list.length) continue;
       text += `\n${WEEK_NAMES[d]}\n`;
       list.forEach((c) => {
-        text += `  ${periodAt(c.start).s}-${periodAt(c.end).e} ${c.name}｜${c.room || ''}｜${c.teacher || ''}｜${c.weeks}周${isActive(c, state.viewWeek) ? '' : '（非本周）'}\n`;
+        text += `  ${periodAt(c.start).s}-${periodAt(c.end).e} ${c.name}｜${c.room || ''}｜${c.teacher || ''}｜${weeksLabel(c.weeks)}周${isActive(c, state.viewWeek) ? '' : '（非本周）'}\n`;
       });
     }
     try { await navigator.clipboard.writeText(text); toast('课表文本已复制'); }
@@ -2863,31 +2917,41 @@ function patchPwaForShareCode() {
 }
 
 function init() {
-  // 每次打开都直接进入周课表并选中当天；首次无课程时不弹窗遮挡，显示页内导入入口。
-  state.viewWeek = currentWeek();
-  state.selectedDay = todayIndex();
-  // 每次打开首页都停在今天，而不是上次看过的那一天
-  state.selectedDate = fmtDate(new Date());
-  state.tab = 'schedule';
-  state.scheduleView = 'week';
-  // 重复导入留下的「同格重叠」记录合并掉，否则一格里叠着两张卡，
-  // 点开看到的可能是另一条记录的星期/教室
-  state.courses = mergeDuplicateCourses(state.courses);
-  state.courses = ensureUniqueIds(state.courses);
-  // 一次性颜色纠偏：老版本里「高等数学」「线性代数」都命中 /代数/ 而分到同一个紫色，
-  // 这里把同名课拉成同色、不同课拆开。只跑一次，之后以用户手动选的颜色为准。
-  if (state.colorScheme !== 2) {
-    rebalanceColors(state.courses, state.colorLocks);
-    state.colorScheme = 2;
+  // 启动链上任何一步（坏数据、缺失 DOM、浏览器 API 不可用）抛错都会让整页停在
+  // 骨架屏上，用户看到的就是白屏。这里整段兜住，失败也要把能画的画出来，
+  // 并且必须把 __APP_READY__ 置位，否则页面的「加载失败」兜底弹窗会误报。
+  try {
+    // 每次打开都直接进入周课表并选中当天；首次无课程时不弹窗遮挡，显示页内导入入口。
+    state.viewWeek = currentWeek();
+    state.selectedDay = todayIndex();
+    // 每次打开首页都停在今天，而不是上次看过的那一天
+    state.selectedDate = fmtDate(new Date());
+    state.tab = 'schedule';
+    state.scheduleView = 'week';
+    // 重复导入留下的「同格重叠」记录合并掉，否则一格里叠着两张卡，
+    // 点开看到的可能是另一条记录的星期/教室
+    state.courses = mergeDuplicateCourses(state.courses);
+    state.courses = ensureUniqueIds(state.courses);
+    // 一次性颜色纠偏：老版本里「高等数学」「线性代数」都命中 /代数/ 而分到同一个紫色，
+    // 这里把同名课拉成同色、不同课拆开。只跑一次，之后以用户手动选的颜色为准。
+    if (state.colorScheme !== 2) {
+      rebalanceColors(state.courses, state.colorLocks);
+      state.colorScheme = 2;
+    }
+    applyTheme();
+    applyBackground();
+    $('setupDateInput').value = state.startDate;
+    patchPwaForShareCode();
+    bindEvents();
+    renderAll();
+    saveState();
+    refreshInstallCard();
+  } catch (e) {
+    console.error('init failed', e);
+    try { bindEvents(); } catch (e2) { console.error('bindEvents fallback', e2); }
+    try { renderAll(); } catch (e3) { console.error('renderAll fallback', e3); }
+    try { toast('部分数据异常，已按可用数据启动'); } catch (e4) {}
   }
-  applyTheme();
-  applyBackground();
-  $('setupDateInput').value = state.startDate;
-  patchPwaForShareCode();
-  bindEvents();
-  renderAll();
-  saveState();
-  refreshInstallCard();
   window.__APP_READY__ = true;
 }
 init();

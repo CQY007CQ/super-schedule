@@ -74,12 +74,17 @@ check('05 三处版本号一致', () => {
   assert(htmlVer === appVer && appVer === swVer, `html=${htmlVer} app=${appVer} sw=${swVer}`);
   return 'v' + htmlVer;
 });
-check('06 index.html 引用的脚本与版本号匹配', () => {
-  const m = /<script src="app\.js\?v=(\d+)"><\/script>/.exec(html);
-  assert(m, '未找到 app.js 引用');
+check('06 index.html 脚本按当前分享码动态注入', () => {
+  // app.js 不再写死地址（分享码换过一次，写死会让整站 403 白屏），
+  // 改为运行时拼 sharecode + 版本号注入 <script>
+  assert(!/<script src="app\.js\?/.test(html), 'index.html 仍有写死的 app.js 地址');
+  assert(/new URL\('app\.js', location\.href\)/.test(html), '未找到 app.js 动态注入');
+  assert(/__SHARECODE__/.test(html), '动态注入未使用 sharecode');
   const appVer = /const ASSET_VERSION = '(\d+)';/.exec(app)[1];
-  assert(m[1] === appVer, `引用 v${m[1]} 与常量 v${appVer} 不符`);
-  return 'app.js?v=' + m[1];
+  const htmlVer = /var v = '(\d+)';/.exec(html)[1];
+  assert(appVer === htmlVer, `HTML v${htmlVer} 与 app.js v${appVer} 不符`);
+  assert(html.includes(`window.__HTML_VER__ || '${appVer}'`), '注入时未使用 HTML 版本号');
+  return 'v' + appVer + ' 动态注入';
 });
 
 /* ---------- 4. Service Worker 缓存清单 ---------- */

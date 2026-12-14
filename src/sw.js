@@ -1,7 +1,7 @@
 /* 晨的课表 Service Worker：应用外壳缓存优先，保证桌面图标秒开；导入依赖按需缓存 */
 const PARAMS = new URL(self.location.href).searchParams;
 const SHARE = PARAMS.get('sharecode');
-const VERSION = '48';
+const VERSION = '49';
 const CACHE = 'super-schedule-v' + VERSION;
 
 function href(path, versioned) {

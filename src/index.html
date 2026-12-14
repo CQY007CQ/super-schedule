@@ -46,7 +46,9 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
     // 分享码：优先取 URL 上的；微信内置浏览器有时会把 query 剥掉，
     // 这里回退到固定分享码，否则所有静态资源都会被网关 403、页面看起来是坏的。
     var code = new URLSearchParams(location.search).get('sharecode');
-    var v = '48';
+    // 兜底分享码：微信剥掉 query 时用。必须与当前线上域名匹配，
+    // 填错会让所有静态资源 403，页面只剩一个「加载失败」提示。
+    var v = '49';
     // 供后面的版本自检使用：HTML 自身携带的版本号
     window.__HTML_VER__ = v;
     function set(sel, path, extra) {
@@ -164,7 +166,7 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
             <input type="file" class="file-input" id="importPdfInput" accept="application/pdf,.pdf" data-import>
             <details class="text-import">
               <summary>没有 PDF？粘贴课表文字手动解析</summary>
-              <textarea id="pasteInput" rows="6" placeholder="每行一门课，字段用空格 / 制表符 / 逗号分隔：&#10;周三 1-2 示例课程A 1-16周 教学楼A101 张示例"></textarea>
+              <textarea id="pasteInput" rows="6" placeholder="每行一门课，字段用空格 / 制表符 / 逗号分隔：&#10;周三 1-2 高等数学C(1) 1-16周 本部10555H 张明"></textarea>
               <button class="ghost-btn" id="parseTextBtn">解析文字</button>
             </details>
             <div class="btn-row">
@@ -306,8 +308,8 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
   </div>
   <div class="form-body">
     <label class="field"><span>课程名称</span><input type="text" id="fName" placeholder="例如：高等数学 C(1)"></label>
-    <label class="field"><span>教师</span><input type="text" id="fTeacher" placeholder="例如：张示例"></label>
-    <label class="field"><span>教室</span><input type="text" id="fRoom" placeholder="例如：教学楼 A101"></label>
+    <label class="field"><span>教师</span><input type="text" id="fTeacher" placeholder="例如：张明"></label>
+    <label class="field"><span>教室</span><input type="text" id="fRoom" placeholder="例如：本部 10555H"></label>
     <div class="field-row">
       <label class="field"><span>星期</span><select id="fDay"><option value="0">周一</option><option value="1">周二</option><option value="2">周三</option><option value="3">周四</option><option value="4">周五</option><option value="5">周六</option><option value="6">周日</option></select></label>
       <label class="field"><span>开始节次</span><select id="fStart"></select></label>
@@ -391,8 +393,27 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 <input type="file" class="file-input" id="restoreFileInput" accept="application/json,.json">
 <div class="toast" id="toast"></div>
 
-<!-- PDF / OCR 依赖改为按需加载，避免首屏阻塞 -->
-<script src="app.js?v=48"></script>
+<!-- PDF / OCR 依赖改为按需加载，避免首屏阻塞。
+     app.js 不写死地址：分享码换过一次（K3Z3… → C6V4…），写死会导致整站 403 白屏。
+     这里按当前地址的 sharecode 动态注入，HTML 里只保留一处兜底常量。 -->
+<script>
+(function () {
+  var u = new URL('app.js', location.href);
+  if (window.__SHARECODE__) u.searchParams.set('sharecode', window.__SHARECODE__);
+  u.searchParams.set('v', window.__HTML_VER__ || '49');
+  var s = document.createElement('script');
+  s.src = u.href;
+  s.onerror = function () {
+    // 带码仍失败时，去掉码再试一次：本地预览/无网关环境本来就不需要分享码
+    var plain = new URL('app.js', location.href);
+    plain.searchParams.set('v', window.__HTML_VER__ || '49');
+    var s2 = document.createElement('script');
+    s2.src = plain.href;
+    document.body.appendChild(s2);
+  };
+  document.body.appendChild(s);
+})();
+</script>
 <script>
 // 兜底：若脚本加载失败，显示明确提示而不是白屏
 setTimeout(function () {
