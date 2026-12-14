@@ -1,7 +1,7 @@
 /* 晨的课表 Service Worker：应用外壳缓存优先，保证桌面图标秒开；导入依赖按需缓存 */
 const PARAMS = new URL(self.location.href).searchParams;
 const SHARE = PARAMS.get('sharecode');
-const VERSION = '41';
+const VERSION = '47';
 const CACHE = 'super-schedule-v' + VERSION;
 
 function href(path, versioned) {
@@ -19,6 +19,7 @@ const SHELL = [
   href('./app.js', true),
   href('./manifest.json', true),
   href('./icon-192.png', true),
+  href('./icon-512.png', true),
   href('./apple-touch-icon.png', true)
 ];
 
@@ -26,7 +27,7 @@ function isShell(url) {
   const p = url.pathname.replace(/^\/+/, '');
   return p === '' || p === 'index.html' ||
     p === 'styles.css' || p === 'app.js' || p === 'manifest.json' ||
-    p === 'icon-192.png' || p === 'apple-touch-icon.png';
+    p === 'icon-192.png' || p === 'icon-512.png' || p === 'apple-touch-icon.png';
 }
 
 async function cacheFirst(req) {

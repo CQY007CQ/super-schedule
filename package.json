@@ -1,6 +1,6 @@
 {
   "name": "super-schedule",
-  "version": "41.0.0",
+  "version": "47.0.0",
   "private": true,
   "description": "晨的课表：纯前端课程表 PWA，周/日课表、PDF 与 OCR 解析导入、本地存储",
   "main": "src/index.html",
@@ -11,6 +11,7 @@
     "test:static": "node tests/test.js",
     "test:pdf": "node tests/test-pdf-import.js",
     "test:browser": "node tests/smoke-browser.js",
+    "test:week-filter": "node tests/smoke-week-filter.js",
     "test:ocr": "node tests/smoke-ocr.js",
     "shots": "node tests/smoke-browser.js --shots",
     "test:ocr-pdf": "node tests/test-ocr-pdf.js",

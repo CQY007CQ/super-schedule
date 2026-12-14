@@ -4,7 +4,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const ASSET_VERSION = '41';
+const ASSET_VERSION = '47';
 function assetUrl(path) {
   const u = new URL(path, document.baseURI);
   u.searchParams.set('v', ASSET_VERSION);
@@ -222,6 +222,14 @@ function parseWeeks(text) {
   return set;
 }
 function isActive(course, week) { return parseWeeks(course.weeks).has(week); }
+/* 同一时间段/同一格里的多门课按周次筛选，周视图与日视图共用：
+   本周有课就只显示本周的（周次互斥的课不会同时上），
+   本周都没有才按 showInactive 留一门灰卡占位或全部隐藏。 */
+function shownInWeek(items, activeOf) {
+  const actives = items.filter(activeOf);
+  if (actives.length) return actives;
+  return state.showInactive === false ? [] : items.slice(0, 1);
+}
 /* 周次集合 → 紧凑文本，例如 [1..8,10,12..14] → "1-8,10,12-14" */
 function weeksToText(set) {
   const arr = [...set].filter((n) => n > 0).sort((a, b) => a - b);
@@ -375,8 +383,11 @@ function renderWeek() {
     $('grid').innerHTML = `<div class="grid-empty">
       <div class="empty-icon">📚</div>
       <div class="empty-title">还没有课程</div>
-      <div class="empty-sub">导入 PDF 课表，或点击右上角 + 手动添加</div>
-      <label class="empty-btn file-btn">导入 PDF 课表<input type="file" class="file-input" accept="application/pdf,.pdf" data-import></label>
+      <div class="empty-sub">${isStandalone()
+        ? '如果你之前在浏览器里导入过课表，它还在那个浏览器里：去「设置 · 数据备份」复制备份再粘贴回来'
+        : '导入 PDF 课表，或点击右上角 + 手动添加'}</div>
+      <button class="empty-btn file-btn" id="emptyImportBtn" type="button">导入 PDF 课表</button>
+      ${isStandalone() ? '<button class="empty-btn" id="emptyRestoreBtn" type="button">我已有备份，去恢复</button>' : ''}
     </div>`;
     return;
   }
@@ -411,32 +422,34 @@ function renderWeek() {
       });
     });
     packOverlaps(cards).forEach((group) => {
-      // 只有一门课：照旧铺满整列
-      if (group.items.length === 1) {
-        const it = group.items[0];
+      // 同一格里的课按「当前查看周」筛选：1-8 周的安全课和 9-16 周的心理课
+      // 时间完全相同但不是同时上，不能上下各占半格让人误以为一节课被拆成两段。
+      // 本周上哪门就整格画哪门；本周都不上时按开关只留一张占位灰卡。
+      const shown = shownInWeek(group.items, (it) => it.active);
+      if (!shown.length) return;
+
+      if (shown.length === 1) {
+        const it = shown[0];
         const c = it.c;
+        const wk = String(c.weeks || '').replace(/周$/, '').trim();
         columns[d] += `<div class="course-card${it.active ? '' : ' inactive'} rows-${Math.min(6, c.end - c.start + 1)}" style="${courseStyle(c, it.active)};left:1px;right:1px;top:${it.top}px;height:${it.height}px" data-id="${c.id}">
-        ${it.active ? '' : '<div class="card-badge">非本周</div>'}
+        ${it.active ? '' : `<div class="card-badge">${wk ? esc(wk) + '周' : '非本周'}</div>`}
         <div class="card-name">${cardLabelHtml(c)}</div>
       </div>`;
         return;
       }
-      // 多门课挤在同一格：一张卡片，内部按课数等分上下排，每门课各占一行，
-      // 点哪一行就打开哪一门课的详情
-      const top = Math.min(...group.items.map((x) => x.top));
-      const bottom = Math.max(...group.items.map((x) => x.top + x.height));
-      const n = group.items.length;
+      // 只有本周确实有多门课同时上（周次有交集）才切分成上下行
+      const top = Math.min(...shown.map((x) => x.top));
+      const bottom = Math.max(...shown.map((x) => x.top + x.height));
+      const n = shown.length;
       const rowH = (bottom - top) / n;
       const rows = Math.max(1, Math.min(6, Math.round(rowH / rh) + 1));
-      const ordered = group.items.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
       let inner = '';
-      ordered.forEach((it, i) => {
+      shown.forEach((it, i) => {
         const c = it.c;
-        // 一行只放得下两三个字，把周次单独占一行标出来，
-        // 用户不用点开也能看出「这两门课周次不同」
         const wk = String(c.weeks || '').replace(/周$/, '').trim();
-        inner += `<div class="course-card${it.active ? '' : ' inactive'} rows-${rows}" style="${courseStyle(c, it.active)};left:0;right:0;top:calc(${(i * 100 / n).toFixed(3)}% + 1px);height:calc(${(100 / n).toFixed(3)}% - 2px)" data-id="${c.id}">
-          ${wk ? `<div class="card-weeks">${esc(wk)}周</div>` : (it.active ? '' : '<div class="card-badge">非本周</div>')}
+        inner += `<div class="course-card rows-${rows}" style="${courseStyle(c, true)};left:0;right:0;top:calc(${(i * 100 / n).toFixed(3)}% + 1px);height:calc(${(100 / n).toFixed(3)}% - 2px)" data-id="${c.id}">
+          ${wk ? `<div class="card-weeks">${esc(wk)}周</div>` : ''}
           <div class="card-name">${cardLabelHtml(c, true)}</div>
         </div>`;
       });
@@ -561,13 +574,19 @@ function renderDay() {
   $('dayTitle').textContent = `${dt.getMonth() + 1}月${dt.getDate()}日 ${WEEK_NAMES[day]}`;
   renderBackBtns();
 
-  const list = state.courses.filter((c) => Number(c.day) === day).sort((a, b) => a.start - b.start);
-  // 空状态按「实际会画出来的课」判断：非本周课被隐藏时也不能留一片空白
-  const shown = list.filter((c) => state.showInactive !== false || isActive(c, week));
-  let html = shown.length ? '' : `<div class="day-empty">${list.length ? '这一天的课程都不在本周' : '这一天没有课程'}</div>`;
+  const list = state.courses.filter((c) => Number(c.day) === day).sort((a, b) => a.start - b.start || a.end - b.end);
+  // 只有「时间段完全相同」的课才归成一组按周筛选：互斥周次的两门课
+  // 不能一彩一灰同时列出。部分重叠的课仍是两行，不能因为共用一节就被吞掉。
+  const groups = [];
   list.forEach((c) => {
+    const g = groups.find((x) => x[0].start === c.start && x[0].end === c.end);
+    if (g) g.push(c); else groups.push([c]);
+  });
+  // 空状态按「实际会画出来的课」判断：非本周课被隐藏时也不能留一片空白
+  const shown = groups.reduce((out, g) => out.concat(shownInWeek(g, (c) => isActive(c, week))), []);
+  let html = shown.length ? '' : `<div class="day-empty">${list.length ? '这一天的课程都不在本周' : '这一天没有课程'}</div>`;
+  shown.forEach((c) => {
     const active = isActive(c, week);
-    if (!active && state.showInactive === false) return;
     html += `<div class="day-row">
       <div class="day-time">
         <span>${periodAt(c.start).s}</span><span class="dash"></span><span>${periodAt(c.end).e}</span>
@@ -931,6 +950,35 @@ function inAppBrowserName() {
   if (/weibo/.test(ua)) return '微博';
   return '当前应用内浏览器';
 }
+/* 国产手机浏览器（小米 / 华为 / vivo / OPPO / 夸克 / UC / 百度 / 三星旧版）
+   多数不实现 beforeinstallprompt，菜单里的「添加到桌面」只是加书签，不会出图标。
+   这些环境下必须引导用户换 Chrome / Edge，所以单独认一下。 */
+function isOemBrowser() {
+  const ua = navigator.userAgent.toLowerCase();
+  return /miuibrowser|huaweibrowser|vivobrowser|heytapbrowser|oppobrowser|quark|ucbrowser|baiduboxapp|samsungbrowser|mqqbrowser|qqbrowser/.test(ua);
+}
+function browserLabel() {
+  const ua = navigator.userAgent.toLowerCase();
+  if (/micromessenger/.test(ua)) return '微信';
+  if (/weibo/.test(ua)) return '微博';
+  if (/alipayclient/.test(ua)) return '支付宝';
+  if (/dingtalk/.test(ua)) return '钉钉';
+  if (/miuibrowser/.test(ua)) return '小米浏览器';
+  if (/huaweibrowser/.test(ua)) return '华为浏览器';
+  if (/vivobrowser/.test(ua)) return 'vivo 浏览器';
+  if (/heytapbrowser|oppobrowser/.test(ua)) return 'OPPO 浏览器';
+  if (/quark/.test(ua)) return '夸克';
+  if (/ucbrowser/.test(ua)) return 'UC 浏览器';
+  if (/baiduboxapp/.test(ua)) return '百度 App';
+  if (/mqqbrowser|qqbrowser/.test(ua)) return 'QQ 浏览器';
+  if (/edg/.test(ua)) return 'Edge';
+  if (/chrome/.test(ua)) return 'Chrome';
+  if (/safari/.test(ua)) return 'Safari';
+  return '当前浏览器';
+}
+function canInstallDirectly() {
+  return location.protocol.startsWith('http') && !isStandalone() && !isInAppBrowser() && !isOemBrowser();
+}
 function detectPlatform() {
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
@@ -949,7 +997,9 @@ function refreshInstallCard() {
       ? '本地文件无法安装，请用手机浏览器打开在线网址后添加'
       : isInAppBrowser()
         ? `当前在${inAppBrowserName()}内，需先在系统浏览器打开`
-        : '像 App 一样全屏打开，点桌面图标直接进入课表';
+        : isOemBrowser()
+          ? `当前是${browserLabel()}，它装不了桌面图标，换 Chrome 打开即可`
+          : '像 App 一样全屏打开，点桌面图标直接进入课表';
   }
 }
 function renderInstallSheet() {
@@ -971,15 +1021,76 @@ function renderInstallSheet() {
   }
   $('installSteps').innerHTML = steps
     .map((s, i) => `<li><span class="step-no">${i + 1}</span><span>${s}</span></li>`).join('');
-  const canAuto = installPlatform === 'android' && !!deferredPrompt && location.protocol.startsWith('http') && !inApp;
+  // 国产浏览器即使不弹原生安装框，也要把「换 Chrome」这条路直接做成按钮
+  const oem = isOemBrowser() && !isStandalone();
+  if (oem) {
+    steps = [
+      `当前是<b>${browserLabel()}</b>，它不支持把网页装到桌面，菜单里的「添加到桌面」只会加一个书签`,
+      installPlatform === 'ios'
+        ? '换用系统 <b>Safari</b> 打开下面这个链接'
+        : '点下面的<b>「用 Chrome 打开」</b>，没有 Chrome 就先装一个',
+      installPlatform === 'ios'
+        ? '在 Safari 里点分享 ↗ →「添加到主屏幕」'
+        : '在 Chrome 里点右上角「⋮」→「安装应用 / 添加到主屏幕」',
+      '添加后桌面会出现晨的课表图标，点开即全屏'
+    ];
+    $('installSteps').innerHTML = steps
+      .map((t, i) => `<li><span class="step-no">${i + 1}</span><span>${t}</span></li>`).join('');
+  }
+  const canAuto = installPlatform === 'android' && !!deferredPrompt && location.protocol.startsWith('http') && !inApp && !oem;
   $('installNowBtn').hidden = !canAuto;
+  const showActions = !isStandalone() && location.protocol.startsWith('http') && (oem || inApp);
+  const actions = $('installActions');
+  if (actions) actions.hidden = !showActions;
+  const chromeBtn = $('openChromeBtn');
+  if (chromeBtn) chromeBtn.hidden = !(installPlatform === 'android' && !isStandalone() && isOemBrowser());
   $('installTip').innerHTML = isStandalone()
     ? '当前已从桌面图标启动，无需重复添加。'
     : inApp
       ? `<b style="color:#d97706">必须先在系统浏览器中打开</b>，${inAppBrowserName()}内无法安装。`
-      : location.protocol === 'file:'
-        ? '你现在打开的是本地文件，浏览器无法安装。请先使用在线网址，再按上面步骤操作。'
-        : canAuto ? '点「立即安装」可一步完成；也可以按上面步骤手动添加。' : '课程数据保存在浏览器本地，添加桌面图标后不会丢失。';
+      : oem
+        ? `<b style="color:#d97706">${browserLabel()}装不了桌面图标</b>，复制链接到 Chrome 打开后按上面步骤添加。`
+        : location.protocol === 'file:'
+          ? '你现在打开的是本地文件，浏览器无法安装。请先使用在线网址，再按上面步骤操作。'
+          : canAuto ? '点「立即安装」可一步完成；也可以按上面步骤手动添加。' : '课程数据保存在浏览器本地，添加桌面图标后不会丢失。';
+}
+function shareUrl() {
+  // 分享出去的链接必须带分享码，否则网关会 403
+  return location.href;
+}
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      ok ? resolve() : reject(new Error('copy rejected'));
+    } catch (e) { reject(e); }
+  });
+}
+async function copyShareLink() {
+  try {
+    await copyText(shareUrl());
+    toast('链接已复制，粘贴到 Chrome 地址栏打开');
+  } catch (e) {
+    console.error('copy', e);
+    toast('复制失败，请长按地址栏手动复制');
+  }
+}
+/* 安卓上用 intent 直接把当前地址交给 Chrome；没装 Chrome 时浏览器会自己回落 */
+function openInChrome() {
+  const url = location.href.replace(/^https?:\/\//, '');
+  const intent = 'intent://' + url + '#Intent;scheme=https;package=com.android.chrome;end';
+  try { location.href = intent; } catch (e) { toast('没能拉起 Chrome，请手动复制链接'); }
 }
 function openInstallSheet() {
   // 任何子步骤失败都不能挡住弹层本身，否则用户看到的就是「点了没反应」
@@ -1520,34 +1631,22 @@ function parsePdfToCourses(items) {
         const parsed = parseDenseCell(text, true);
         if (!parsed || !parsed.name || parsed.name.length < 2) return;
         /* 兜底：地点只解析到校区（如「体育馆」）或完全没解析到时，在本块纵向范围内
-           再找一次教室号。
-           ⚠️ v42 修复两处：
-           ① 取行时必须先限定在本列。原来只用 y 过滤 body，拿到的是同一横带上
-              **所有列**的文本，「体育馆」那格于是吸到隔壁星期四的 A101。
-           ② 「整行唯一号码」这条兜底只在该格文本里根本没出现登记地点时才允许。
-              否则「体育馆」已被识别为地点，还会被补上一个属于别人的教室号。
-              这条兜底本意是「教室号排在表格最右侧独立列」的版式，那种情况下
-              课程名/周次所在格确实一个号码都没有。 */
-        if (parsed.room && !/\d/.test(parsed.room)) {
+           再找一次教室号。取行必须先限定本列，半宽取 0.5 列宽，否则会吸到隔壁列。 */
+        if (!parsed.room || !/\d/.test(parsed.room)) {
           const colX = (headSlots.find((s) => s.day === day) || { sx: dayXs[0] }).sx;
-          /* ⚠️ v42 关键修复：半宽必须取 0.5 列宽，不能取 0.9。
-             列宽 72pt 时 0.9×72=64.8，把紧邻的右列（中心距 72）也圈了进来，
-             「体育馆」那格于是吸到星期四的 A101。0.5 倍刚好切在本列边界内，
-             不会跨列；同列内的文字本来就以列心为中心，半列宽足够容纳。 */
           const inCol = (it) => Math.abs(it.x - colX) <= colWidth * 0.5;
           const y0 = (lines[b.nameStart] || lines[b.mi]).y - 2;
-          /* 下界取「本块最后一行」而不是「下一块首行」：until 指向的正是下一格的
-             课程名，用它当上界会把下一格整行算进本格。 */
           const lastIdx = Math.max(b.mi, until - 1);
           const y1 = lines[lastIdx] ? lines[lastIdx].y + 2 : Infinity;
           const row = body.filter((it) => it.y >= y0 && it.y <= y1 && inCol(it));
           let num = roomNumberIn(row.map((it) => it.s).join(' '));
+          // 教室号排在表格最右侧独立列时，格内没有号码，才允许用整行唯一号码兜底
           if (!num && !parsed.room) {
             const rowAny = body.filter((it) => it.y >= y0 && it.y <= y1);
             const cands = [...new Set(rowAny.map((it) => roomNumberIn(it.s)).filter(Boolean))];
             if (cands.length === 1) num = cands[0];
           }
-          if (num) parsed.room = parsed.room + ' ' + num;
+          if (num) parsed.room = (parsed.room ? parsed.room + ' ' : '') + num;
         }
         list.push(Object.assign(parsed, {
           day, start: +pm[1], end: +pm[2], color: pickColor(parsed.name), raw: text
@@ -1599,8 +1698,8 @@ function correctCourseName(name) {
   }
   return best + suffix;
 }
-/* 真实课表里「大学英语 A(1)」「本部10101H」常被 PDF/OCR 拆行或漏字符，
-   这里用词典与完整原文兜底，避免卡片只显示「大学英语 1)@1121C」。 */
+/* 课表里「示例课程 A」「教学楼 A101」这类名称常被 PDF/OCR 拆行或漏字符，
+   这里用词典与完整原文兜底，避免卡片只显示「示例课程 )@教学楼」。 */
 function findCourseName(raw, fallback) {
   const s = normalizeOcrText(raw).replace(/\s+/g, '');
   let best = fallback || '', bestPos = Infinity;
@@ -1620,7 +1719,7 @@ function findCourseName(raw, fallback) {
   });
   return best || fallback;
 }
-/* 从任意文本里挑出教室号：10101H / 01203H / A101 / 教1-101 之类，避开周次与年份 */
+/* 从任意文本里挑出教室号：A101 / B202 / 教1-101 之类，避开周次与年份 */
 function roomNumberIn(text) {
   const s = String(text || '').replace(/[\u4e00-\u9fa5]/g, ' ');
   const tokens = s.match(/[A-Za-z]{0,3}\d{3,6}[A-Za-z]?/g) || [];
@@ -1645,7 +1744,7 @@ function findRoom(raw, fallback) {
     if (campusRe.test(f)) return f.replace(/\s+/g, ' ').trim();
     return cm ? (cm[0] + ' ' + f) : f;
   }
-  // 「本部」与「10101H」分行/分列给出时，从剩余文本补回教室号
+  // 「教学楼」与「A101」分行/分列给出时，从剩余文本补回教室号
   const num = roomNumberIn(cm ? s.slice(cm.index + cm[0].length) : s) || roomNumberIn(s);
   if (cm) return num ? cm[0] + ' ' + num : cm[0];
   if (num) return num;
@@ -1728,7 +1827,7 @@ function parseDenseCell(text, exact) {
 
 /* 同一门课 / 同一位老师在多个格里被 OCR 成不同错字，按编辑距离聚类取众数。
    注意：只用于「老师姓名」这种短字段，课程名与教室号不能用，
-   它们差一个字/一位数字就是另一门课、另一间教室（大学物理↔大学化学、10102H↔10101H）。 */
+   它们差一个字/一位数字就是另一门课、另一间教室（大学物理↔大学化学、A101↔A102）。 */
 function clusterFix(values, maxDist) {
   const groups = [];
   values.forEach((v) => {
@@ -1750,7 +1849,7 @@ function pickMost(arr) {
 
 /* OCR 结果收尾：只把老师姓名的错字归一到众数。
    课程名和教室号一律保留原值——按编辑距离合并会把相似但不同的课/教室改成错的，
-   之前就出现过「本部 10102H」被并成「本部 10101H」、「大学化学」被并成「大学物理」的问题。 */
+   之前就出现过「教学楼 A101」被并成「教学楼 A102」、「大学化学」被并成「大学物理」的问题。 */
 function postProcessCourses(list) {
   const teachers = clusterFix(list.map((c) => {
     const t = String(c.teacher || '').trim();
@@ -2184,6 +2283,10 @@ function bindEvents() {
   // 始终先打开引导弹层：安卓浏览器不一定给原生安装框（被拒/已装过都不会给），
   // 以前有 deferredPrompt 就直接调 prompt()，一旦被拒就「点了没反应」。
   $('installBtn').addEventListener('click', openInstallSheet);
+  const copyBtn = $('copyLinkBtn');
+  if (copyBtn) copyBtn.addEventListener('click', copyShareLink);
+  const chromeBtn = $('openChromeBtn');
+  if (chromeBtn) chromeBtn.addEventListener('click', openInChrome);
   $('closeInstallBtn').addEventListener('click', () => closeSheet('install'));
   $('closeSkinBtn').addEventListener('click', () => closeSheet('skin'));
   $('cycleThemeBtn').addEventListener('click', () => {
@@ -2398,18 +2501,163 @@ function bindEvents() {
     state.courses = []; saveState(); renderAll(); toast('已清空');
   });
 
-  // 导入按钮：label 内直接嵌一个透明 file input，点击落在 input 上由浏览器原生打开选择器。
-  // 不再依赖 label[for] 的转发——部分安卓 WebView / 添加到主屏幕的 PWA 里转发会失灵。
-  ['importPdfBtn', 'setupImportBtn'].forEach((id) => {
-    const el = $(id);
-    if (!el) return;
-    el.addEventListener('pointerdown', () => { initPdfWorker().catch(() => {}); }, { passive: true });
-    el.addEventListener('keydown', (e) => {
+  /* 文件选择：按钮在用户手势里同步调用 input.click()。
+     实测安卓各家内置浏览器（微信 / QQ / 小米 / 华为 / 夸克）与「添加到桌面」后的
+     PWA 里，label[for] 转发、透明 input 铺满按钮这两种写法都可能点了没反应，
+     只有直接 click 屏幕外的 input 到处都能弹选择器。 */
+  const bindPicker = (btnId, inputId) => {
+    const btn = $(btnId), input = $(inputId);
+    if (!btn || !input) return;
+    const open = () => {
+      try { input.value = ''; input.click(); }
+      catch (e) { console.error('file picker', e); toast('当前浏览器不允许选择文件，请改用「粘贴文字导入」'); }
+    };
+    btn.addEventListener('click', open);
+    btn.addEventListener('pointerdown', () => { initPdfWorker().catch(() => {}); }, { passive: true });
+    btn.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      const input = el.querySelector('input[type=file]');
-      if (input) input.click();
+      open();
     });
+  };
+  bindPicker('importPdfBtn', 'importPdfInput');
+  bindPicker('setupImportBtn', 'setupImportInput');
+  bindPicker('bgImportBtn', 'bgFileInput');
+  /* ---------------- 数据备份 / 迁移 ----------------
+     课表存在 localStorage，而 localStorage 按「容器」隔离：Chrome、微信、
+     小米/华为浏览器的 WebView、桌面图标打开的独立窗口，彼此不共享。
+     在这个容器导入、到那个容器打开，看到的就是一张空课表。所以必须给一条
+     能跨容器搬运数据的路——文本比文件更稳，微信里文件选择器常常不可用。 */
+  const BACKUP_APP = 'super-schedule';
+  const BACKGROUND_LIMIT = 400 * 1024; // 背景是 base64，超过这个体积就不进备份，避免文件过大
+  const buildBackup = () => JSON.stringify({
+    app: BACKUP_APP,
+    version: ASSET_VERSION,
+    exportedAt: new Date().toISOString(),
+    courses: state.courses,
+    term: state.term,
+    startDate: state.startDate,
+    totalWeeks: state.totalWeeks,
+    theme: state.theme,
+    colorScheme: state.colorScheme,
+    colorLocks: state.colorLocks,
+    background: (state.background && state.background.length <= BACKGROUND_LIMIT) ? state.background : ''
+  }, null, 2);
+  const applyBackup = (text) => {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { toast('备份内容不是合法 JSON'); return false; }
+    if (!data || data.app !== BACKUP_APP || !Array.isArray(data.courses)) {
+      toast('这不是晨的课表的备份'); return false;
+    }
+    const courses = data.courses.map(normalizeCourse);
+    if (!courses.length) { toast('备份里没有课程'); return false; }
+    if (state.courses.length && !confirm(`将用备份里的 ${courses.length} 门课替换当前的 ${state.courses.length} 门，继续？`)) return false;
+    state.courses = ensureUniqueIds(courses);
+    if (data.term) state.term = String(data.term);
+    if (data.startDate) state.startDate = String(data.startDate);
+    if (data.totalWeeks) state.totalWeeks = Math.min(30, Math.max(1, parseInt(data.totalWeeks, 10) || 20));
+    if (typeof data.theme === 'string' && THEMES.includes(data.theme)) state.theme = data.theme;
+    if (Number.isFinite(+data.colorScheme)) state.colorScheme = +data.colorScheme;
+    if (data.colorLocks && typeof data.colorLocks === 'object') state.colorLocks = data.colorLocks;
+    const bgSkipped = !!data.background && data.background.length > BACKGROUND_LIMIT;
+    if (typeof data.background === 'string' && /^data:image\/(?:jpeg|png|webp);base64,/.test(data.background) && !bgSkipped) {
+      state.background = data.background;
+    }
+    rebalanceColors(state.courses, state.colorLocks);
+    if (!saveState()) { toast('写入本地存储失败，可能空间不足'); return false; }
+    renderAll();
+    refreshDiag();
+    switchTab('schedule');
+    toast('已恢复 ' + state.courses.length + ' 门课' + (bgSkipped ? '（背景图过大已跳过）' : ''));
+    return true;
+  };
+  const exportBackupBtn = $('exportBackupBtn');
+  if (exportBackupBtn) exportBackupBtn.addEventListener('click', () => {
+    try {
+      const blob = new Blob([buildBackup()], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '晨的课表-备份-' + fmtDate(new Date()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast('已导出备份文件');
+    } catch (e) { console.error(e); toast('导出失败，改用「复制备份文本」'); }
+  });
+  const copyBackupBtn = $('copyBackupBtn');
+  if (copyBackupBtn) copyBackupBtn.addEventListener('click', async () => {
+    try { await copyText(buildBackup()); toast('备份已复制，到新环境粘贴恢复'); }
+    catch (e) { console.error(e); toast('复制失败，请改用「导出备份文件」'); }
+  });
+  const restoreBtn = $('restoreBtn');
+  if (restoreBtn) restoreBtn.addEventListener('click', () => {
+    const text = ($('restoreInput') || {}).value || '';
+    if (!text.trim()) { toast('先把备份文本粘贴进输入框'); return; }
+    if (applyBackup(text)) $('restoreInput').value = '';
+  });
+  bindPicker('restoreFileBtn', 'restoreFileInput');
+  const restoreInput = $('restoreFileInput');
+  if (restoreInput) restoreInput.addEventListener('change', () => {
+    const f = restoreInput.files && restoreInput.files[0];
+    restoreInput.value = '';
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => applyBackup(String(reader.result || ''));
+    reader.onerror = () => toast('读取备份文件失败');
+    reader.readAsText(f);
+  });
+
+  /* 诊断信息：出问题时用户能直接看到自己在哪个容器、数据在不在 */
+  function refreshDiag() {
+    const el = $('diagHint');
+    if (!el) return;
+    const standalone = isStandalone() ? '独立窗口' : '浏览器标签页';
+    const host = location.host || '本地文件';
+    const saved = (() => { try { return !!localStorage.getItem(STORAGE_KEY); } catch (e) { return false; } })();
+    el.textContent = `当前：${browserLabel()} · ${standalone} · ${host} · 课程 ${state.courses.length} 门 · 本地存储 ${saved ? '有数据' : '空'}`;
+  }
+
+  /* 首次打开（本地没灯 setupDone、也没课程）时把引导弹层拉起来。
+     v41 的 markup 和事件都还在，但没有任何地方调用 openSheet('setup')，
+     等于首次进入只有一张空课表，用户不知道下一步该干什么。 */
+  try {
+    if (!state.setupDone && !state.courses.length) {
+      const tip = $('setupMigrateTip');
+      if (tip) tip.hidden = !isStandalone();
+      openSheet('setup');
+    }
+    const goRestore = $('setupMigrateBtn');
+    if (goRestore) goRestore.addEventListener('click', () => {
+      saveSetupDate();
+      closeSheet('setup');
+      switchTab('settings');
+      const det = $('restoreInput') && $('restoreInput').closest('details');
+      if (det) det.open = true;
+      setTimeout(() => { const el = $('restoreInput'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 220);
+    });
+  } catch (e) { console.error('setup sheet', e); }
+
+  refreshDiag();
+  document.querySelectorAll('.tab[data-tab="settings"]').forEach((t) => {
+    t.addEventListener('click', () => setTimeout(refreshDiag, 60));
+  });
+
+  // 空状态按钮是渲染时动态生成的，用事件委托
+  document.addEventListener('click', (e) => {
+    const restore = e.target.closest && e.target.closest('#emptyRestoreBtn');
+    if (restore) {
+      switchTab('settings');
+      const det = $('restoreInput') && $('restoreInput').closest('details');
+      if (det) det.open = true;
+      setTimeout(() => { const el = $('restoreInput'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } }, 200);
+      return;
+    }
+    const hit = e.target.closest && e.target.closest('#emptyImportBtn');
+    if (!hit) return;
+    const input = $('importPdfInput');
+    if (!input) return;
+    try { input.value = ''; input.click(); }
+    catch (err) { toast('当前浏览器不允许选择文件，请到「设置 · 粘贴文字导入」'); }
   });
 
   const importPdfFile = async (file) => {
@@ -2467,7 +2715,7 @@ function bindEvents() {
     if (!previewCourses.length) return;
     const conflictCount = previewCourses.filter((_, i) => previewConflicts(i).length).length;
     if (conflictCount && !confirm(`检测到 ${conflictCount} 条课程与现有课表或彼此时间冲突，仍要保存吗？`)) return;
-    // 重复导入时任一门课只补全字段（尤其是「本部」补成「本部 10101H」），不会再存成两份
+    // 重复导入时任一门课只补全字段（尤其是「本部」补成「教学楼 A101」），不会再存成两份
     const incoming = previewCourses.map(({ raw, ...c }) => c);
     let added = 0, updated = 0;
     incoming.forEach((c) => {
@@ -2525,7 +2773,6 @@ function bindEvents() {
       saveState();
     }
   };
-  $('setupImportBtn').addEventListener('pointerdown', () => { initPdfWorker().catch(() => {}); }, { passive: true });
   $('setupImportBtn').addEventListener('click', () => {
     saveSetupDate();
     closeSheet('setup');

@@ -65,6 +65,13 @@ const PORT = Number(process.env.PORT || 8123);
   ok('03 空状态提示', (await page.locator('#grid .grid-empty').count()) === 1, await page.locator('.empty-title').innerText().catch(() => ''));
   if (WANT_SHOTS) await page.screenshot({ path: path.join(SHOTS, 'first-run-empty.png') });
 
+  // v44 起首次打开会弹引导层，挡住底部导航；先关掉再继续后面的用例
+  if (await page.locator('#setupSheet.show').count()) {
+    await page.locator('#setupLaterBtn').click();
+    await page.waitForTimeout(300);
+  }
+  ok('03b 首次引导可关闭', !(await page.locator('#setupSheet.show').count()));
+
   // 设置页载入示例课表
   await page.locator('.tab[data-tab="settings"]').click();
   ok('04 设置页可见', await page.locator('#settingsView').isVisible());
@@ -104,7 +111,8 @@ const PORT = Number(process.env.PORT || 8123);
   await page.waitForTimeout(300);
 
   // 导入入口
-  ok('13 PDF 导入入口存在', (await page.locator('label.file-btn input[type="file"][data-import]').count()) >= 1);
+  // v42 起文件输入放在屏幕外，由按钮在用户手势里 click()，不再嵌在 label 内
+  ok('13 PDF 导入入口存在', (await page.locator('input[type="file"][data-import]').count()) >= 1);
 
   // 持久化
   await page.reload({ waitUntil: 'domcontentloaded' });

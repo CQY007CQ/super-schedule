@@ -27,9 +27,9 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 .subtitle{font-size:11px;color:#9aa0a8;margin-top:4px}
 .top-actions{display:flex;align-items:center;gap:6px}
 .add-btn{background:#121418;color:#fff;border-radius:10px;width:36px;height:36px;font-size:25px;border:0;line-height:1}
-.datebar{display:grid;grid-template-columns:46px repeat(7,1fr);padding:8px 0 10px;border-bottom:1px solid #eceef1;background:#fff;min-height:66px}
+.datebar{display:grid;grid-template-columns:47px repeat(7,1fr);padding:8px 0 10px;border-bottom:1px solid #eceef1;background:#fff;min-height:66px}
 .grid-scroll{flex:1;overflow:auto;background:#fff}
-.grid{display:grid;grid-template-columns:46px repeat(7,1fr);min-height:912px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 75px,#f1f2f4 75px,#f1f2f4 76px)}
+.grid{display:grid;grid-template-columns:47px repeat(7,1fr);min-height:912px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 75px,#f1f2f4 75px,#f1f2f4 76px)}
 .tabbar{height:58px;display:flex;align-items:center;justify-content:space-around;border-top:1px solid #eceef1;background:#fff}
 .skel{background:linear-gradient(90deg,#f2f3f5 25%,#e8eaed 50%,#f2f3f5 75%);background-size:200% 100%;animation:skel 1.2s linear infinite;border-radius:5px}
 .skel-title{width:70px;height:20px;display:inline-block;vertical-align:middle;margin-right:8px}
@@ -43,9 +43,10 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 // 资源地址统一在这里生成：避免浏览器预加载无 sharecode 的旧地址造成一次 403 往返。
 (function () {
   try {
-    // 分享码只从 URL 取；本仓库自托管，不需要线上网关的固定分享码。
+    // 分享码：优先取 URL 上的；微信内置浏览器有时会把 query 剥掉，
+    // 这里回退到固定分享码，否则所有静态资源都会被网关 403、页面看起来是坏的。
     var code = new URLSearchParams(location.search).get('sharecode');
-    var v = '41';
+    var v = '47';
     // 供后面的版本自检使用：HTML 自身携带的版本号
     window.__HTML_VER__ = v;
     function set(sel, path, extra) {
@@ -158,8 +159,9 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 
           <div class="setting-card">
             <div class="setting-card-title">导入课表</div>
-            <p class="desc">从学校企业微信导出 PDF 课表后，选择文件即可自动识别课程、周次、教室和教师。</p>
-            <label class="primary-btn file-btn" id="importPdfBtn" role="button" tabindex="0">选择 PDF 课表文件<input type="file" class="file-input" accept="application/pdf,.pdf" data-import></label>
+            <p class="desc">从学校企业微信导出 PDF 课表后，选择文件即可自动识别课程、周次、教室和教师。如果点按钮没弹出选择器（常见于微信或手机自带浏览器），用下面的「粘贴文字导入」，或先按最上面的说明换 Chrome。</p>
+            <button class="primary-btn" id="importPdfBtn" type="button">选择 PDF 课表文件</button>
+            <input type="file" class="file-input" id="importPdfInput" accept="application/pdf,.pdf" data-import>
             <details class="text-import">
               <summary>没有 PDF？粘贴课表文字手动解析</summary>
               <textarea id="pasteInput" rows="6" placeholder="每行一门课，字段用空格 / 制表符 / 逗号分隔：&#10;周三 1-2 示例课程A 1-16周 教学楼A101 张示例"></textarea>
@@ -176,6 +178,24 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
             <div class="hint" id="previewHint"></div>
             <div id="previewList" class="preview-list"></div>
             <button class="primary-btn" id="confirmPreviewBtn">保存到课表</button>
+          </div>
+
+          <div class="setting-card">
+            <div class="setting-card-title">数据备份与迁移</div>
+            <p class="desc">课表只存在当前这个浏览器里。换浏览器、或者桌面图标打开的是另一个容器时，原数据读不到，看起来就像「课表没了」。先用这里导出，再到新环境粘贴恢复。</p>
+            <div class="btn-row">
+              <button class="ghost-btn" id="exportBackupBtn" type="button">导出备份文件</button>
+              <button class="ghost-btn" id="copyBackupBtn" type="button">复制备份文本</button>
+            </div>
+            <details class="text-import">
+              <summary>粘贴备份文本恢复课表</summary>
+              <textarea id="restoreInput" rows="4" placeholder="把复制的备份文本粘到这里，或选择备份文件"></textarea>
+              <div class="btn-row">
+                <button class="ghost-btn" id="restoreBtn" type="button">恢复课表</button>
+                <button class="ghost-btn" id="restoreFileBtn" type="button">选择备份文件</button>
+              </div>
+            </details>
+            <div class="hint" id="diagHint"></div>
           </div>
 
           <div class="setting-card">
@@ -264,7 +284,8 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 
     <div class="setting-card-title skin-section-title">背景照片</div>
     <p class="hint">选一张照片作为课表背景，图片会自动压缩并只保存在本机，不会上传。</p>
-    <label class="primary-btn file-btn" id="bgImportBtn">选择背景照片<input type="file" class="file-input" id="bgFileInput" accept="image/*"></label>
+    <button class="primary-btn" id="bgImportBtn" type="button">选择背景照片</button>
+    <input type="file" class="file-input" id="bgFileInput" accept="image/*">
     <div class="bg-preview" id="bgPreviewWrap" hidden>
       <img id="bgPreview" alt="当前背景预览">
       <div class="bg-preview-meta">
@@ -286,7 +307,7 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
   <div class="form-body">
     <label class="field"><span>课程名称</span><input type="text" id="fName" placeholder="例如：高等数学 C(1)"></label>
     <label class="field"><span>教师</span><input type="text" id="fTeacher" placeholder="例如：张示例"></label>
-    <label class="field"><span>教室</span><input type="text" id="fRoom" placeholder="例如：本部 11312H"></label>
+    <label class="field"><span>教室</span><input type="text" id="fRoom" placeholder="例如：教学楼 A101"></label>
     <div class="field-row">
       <label class="field"><span>星期</span><select id="fDay"><option value="0">周一</option><option value="1">周二</option><option value="2">周三</option><option value="3">周四</option><option value="4">周五</option><option value="5">周六</option><option value="6">周日</option></select></label>
       <label class="field"><span>开始节次</span><select id="fStart"></select></label>
@@ -323,10 +344,16 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
 <div class="sheet setup-sheet" id="setupSheet">
   <div class="setup-body">
     <div class="setup-icon">📚</div>
+    <div class="migrate-tip" id="setupMigrateTip" hidden>
+      <b>这里看不到之前的课表？</b>
+      <span>课表按浏览器分开存。如果你之前在浏览器里导入过，回到那个浏览器打开课表，进「设置 · 数据备份与迁移」复制备份文本，再回到这里粘贴恢复。</span>
+      <button class="ghost-btn" id="setupMigrateBtn" type="button">我有备份，去粘贴</button>
+    </div>
     <h2>导入你的课表</h2>
     <p>从学校<b>企业微信导出的 PDF 课表</b>导入，自动识别课程、周次、教室和教师。也可以手动添加。</p>
     <label class="field"><span>学期第一周周一日期</span><input type="date" id="setupDateInput"></label>
-    <label class="primary-btn file-btn" id="setupImportBtn" role="button" tabindex="0">选择 PDF 课表文件<input type="file" class="file-input" accept="application/pdf,.pdf" data-import></label>
+    <button class="primary-btn" id="setupImportBtn" type="button">选择 PDF 课表文件</button>
+    <input type="file" class="file-input" id="setupImportInput" accept="application/pdf,.pdf" data-import>
     <div class="btn-row">
       <button class="ghost-btn" id="setupPasteBtn">粘贴文字导入</button>
       <button class="ghost-btn" id="setupManualBtn">手动添加</button>
@@ -353,14 +380,19 @@ html,body{margin:0;height:100%;background:#fff;color:#2b3038;font-family:-apple-
     </div>
     <ol class="install-steps" id="installSteps"></ol>
     <button class="primary-btn" id="installNowBtn" hidden>立即安装</button>
+    <div class="btn-row" id="installActions">
+      <button class="ghost-btn" id="copyLinkBtn" type="button">复制课表链接</button>
+      <button class="ghost-btn" id="openChromeBtn" type="button" hidden>用 Chrome 打开</button>
+    </div>
     <div class="hint install-tip" id="installTip"></div>
   </div>
 </div>
 
+<input type="file" class="file-input" id="restoreFileInput" accept="application/json,.json">
 <div class="toast" id="toast"></div>
 
 <!-- PDF / OCR 依赖改为按需加载，避免首屏阻塞 -->
-<script src="app.js?v=41"></script>
+<script src="app.js?v=47"></script>
 <script>
 // 兜底：若脚本加载失败，显示明确提示而不是白屏
 setTimeout(function () {

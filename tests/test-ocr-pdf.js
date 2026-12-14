@@ -52,6 +52,11 @@ const EXPECT_NAMES = ['高等数学', '大学英语', '线性代数', '程序设
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__APP_READY__ === true, { timeout: 20000 });
+  // v44 起首次打开会弹引导层，挡住底部导航；先关掉
+  if (await page.locator('#setupSheet.show').count()) {
+    await page.locator('#setupLaterBtn').click();
+    await page.waitForTimeout(250);
+  }
 
   // 先证明样本确实没有文本层，否则这个用例测的还是矢量 PDF
   const textItems = await page.evaluate(async (bytes) => {
